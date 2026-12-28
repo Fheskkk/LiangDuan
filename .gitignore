@@ -1,0 +1,11 @@
+.env
+.pgdata/
+.pguri
+.test_data/
+data/
+_shots/
+*.log
+.dbg.out
+*.pyc
+__pycache__/
+.pytest_cache/

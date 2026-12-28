@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>两端</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+/* 应用层补充 */
+.hidden{display:none!important}
+.unlock{max-width:420px;margin:14vh auto 0;padding:var(--s-8);background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-lg);box-shadow:var(--shadow-2)}
+.unlock h1{font-family:var(--font-display);font-size:26px;margin:var(--s-4) 0 var(--s-2)}
+.unlock p{color:var(--ink-2);font-size:14px;margin:0 0 var(--s-5)}
+.unlock input{width:100%;height:40px;font-family:var(--font-mono);font-size:13px}
+.unlock .btn{width:100%;height:40px;justify-content:center;margin-top:var(--s-3)}
+.unlock .err{color:var(--bad);font-size:13px;margin-top:var(--s-3);min-height:18px}
+.q-box{border:1px solid var(--attn-line);background:var(--attn-soft);border-radius:var(--r-md);padding:var(--s-4);margin-bottom:var(--s-3)}
+.q-box.done{border-color:var(--line);background:var(--surface-2)}
+.q-box .qh{display:flex;gap:var(--s-2);align-items:center;font-size:12px;color:var(--ink-3);margin-bottom:var(--s-2)}
+.q-box .qb{font-size:14.5px;line-height:1.6}
+.q-box .opts{display:flex;gap:var(--s-2);flex-wrap:wrap;margin-top:var(--s-3)}
+.q-box textarea{width:100%;min-height:56px;margin-top:var(--s-3)}
+.q-box .ans{margin-top:var(--s-3);padding-top:var(--s-3);border-top:1px dashed var(--line);font-size:14px}
+.q-box .ans b{color:var(--ok)}
+.mrow{display:flex;gap:var(--s-3);align-items:center;padding:var(--s-3) 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.mrow:last-child{border-bottom:0}
+.mrow img{width:120px;height:72px;object-fit:cover;border-radius:var(--r-sm);border:1px solid var(--line-2)}
+.mrow a{color:var(--attn-ink)}
+.tok-form{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-2);margin-bottom:var(--s-3)}
+.tok-form input{height:var(--h-ctl)}
+.grant-row{display:grid;grid-template-columns:1fr 150px;gap:var(--s-2);align-items:center;padding:var(--s-2) 0;border-bottom:1px dashed var(--line);font-size:13px}
+.token-shown{font-family:var(--font-mono);font-size:12.5px;word-break:break-all;background:var(--surface-2);border:1px solid var(--attn-line);padding:var(--s-3);border-radius:var(--r-sm);margin:var(--s-3) 0}
+.token-shown code{background:none;padding:0}
+.hint-box{font-size:13px;color:var(--ink-2);background:var(--surface-2);border-radius:var(--r-sm);padding:var(--s-3) var(--s-4);margin-bottom:var(--s-4)}
+.hint-box code{font-size:12px}
+.ev-filter{display:flex;gap:var(--s-2);align-items:center;margin-bottom:var(--s-4);flex-wrap:wrap}
+.ev-filter select{height:28px;font-size:12.5px;min-width:0}
+.raw{font-size:12.5px;color:var(--ink-3);margin-top:var(--s-3);padding:var(--s-3);background:var(--surface-2);border-radius:var(--r-sm)}
+.edit-form{display:grid;gap:var(--s-2);margin-top:var(--s-3)}
+.edit-form textarea{width:100%;min-height:52px}
+.metric .v small{font-size:13px}
+.metrics .metric.wide{grid-column:span 2}
+.files-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:var(--s-2)}
+.files-chips .badge .x{cursor:pointer;margin-left:4px}
+</style>
+</head>
+<body class="">
+
+<div id="unlock" class="unlock hidden">
+  <span class="brand"><span class="mark">两端</span></span>
+  <h1>粘贴管理员钥匙</h1>
+  <p>部署时生成的 <span class="mono">ADMIN_TOKEN</span>。只粘贴一次，之后保存在这台浏览器里。</p>
+  <input type="text" id="unlockKey" placeholder="ld_admin_…" autocomplete="off" spellcheck="false">
+  <button class="btn primary" id="unlockBtn">进入</button>
+  <div class="err" id="unlockErr"></div>
+</div>
+
+<div id="app" class="hidden">
+<header class="topbar">
+  <div class="brand"><span class="mark">两端</span><span class="tag" id="tagline">人管两端，AI 跑中间</span></div>
+  <div class="spacer"></div>
+  <label class="search-wrap"><svg class="ic"><use href="#i-search"/></svg><input class="search" id="search" type="text" placeholder="搜索现象、期望…" aria-label="搜索"></label>
+  <select class="select" id="projectFilter" aria-label="项目筛选"><option value="">全部项目</option></select>
+  <button class="btn primary" id="newIntentBtn"><svg class="ic"><use href="#i-plus"/></svg>丢现象</button>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab" role="tab" data-view="board" aria-selected="true"><svg class="ic"><use href="#i-kanban"/></svg>看板 <span class="count attn" id="tabBoardCount">0</span></button>
+  <button class="tab" role="tab" data-view="metrics" aria-selected="false"><svg class="ic"><use href="#i-chart"/></svg>指标</button>
+  <button class="tab" role="tab" data-view="projects" aria-selected="false"><svg class="ic"><use href="#i-folder"/></svg>项目 <span class="count" id="tabProjectCount">0</span></button>
+  <button class="tab" role="tab" data-view="access" aria-selected="false"><svg class="ic"><use href="#i-plug"/></svg>接入</button>
+  <button class="tab" role="tab" data-view="events" aria-selected="false"><svg class="ic"><use href="#i-activity"/></svg>事件流</button>
+</nav>
+
+<main>
+  <section id="view-board" class="view active">
+    <div id="attnStrip"></div>
+    <div id="board" class="board"></div>
+  </section>
+  <section id="view-metrics" class="view"><div id="metrics" class="metrics"></div></section>
+  <section id="view-projects" class="view">
+    <div class="panel">
+      <div class="panel-head"><h3><svg class="ic"><use href="#i-folder"/></svg>项目</h3><span class="small muted">基本信息、文档和工作项在这里统一管理</span><span class="spacer"></span></div>
+      <div class="panel-body" id="projectList"></div>
+    </div>
+  </section>
+  <section id="view-access" class="view">
+    <div class="hint-box">agent 通过 MCP 接入：<code id="endpointText"></code>。Token 按项目授权，分只读和读写两档。agent 建的工作项也要你确认；它提交的结果由你验收。</div>
+    <div class="two-col">
+      <div class="panel">
+        <div class="panel-head"><h3><svg class="ic"><use href="#i-plug"/></svg>Agent 接入</h3><span class="spacer"></span><button class="btn sm" id="newTokenBtn"><svg class="ic"><use href="#i-plus"/></svg>新建 Token</button></div>
+        <div class="panel-body">
+          <div id="tokenForm" class="hidden"></div>
+          <div id="tokenList"></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h3><svg class="ic"><use href="#i-list-checks"/></svg>全局提问规则</h3></div>
+        <div class="panel-body">
+          <p class="small muted" style="margin:0 0 var(--s-3)">agent 开工时会读到这些规则：哪些事不用问，自己定。</p>
+          <div id="rules"></div>
+          <div class="field" style="margin-top:var(--s-4);margin-bottom:0"><textarea id="ruleText" placeholder="加一条规则，例如：测试文件放在被测模块同目录的 __tests__/，不用问放哪"></textarea><div style="margin-top:var(--s-2);text-align:right"><button class="btn sm primary" id="ruleAdd"><svg class="ic"><use href="#i-plus"/></svg>添加</button></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section id="view-events" class="view">
+    <div class="ev-filter">
+      <span class="small muted">只记推进项目的事；agent 读文档、查工作项这些调用在运行日志里，不在这里。</span>
+      <span class="spacer" style="flex:1"></span>
+      <label class="small muted">类型 <select class="select" id="evType" style="height:28px;min-width:0"><option value="">全部</option></select></label>
+      <button class="btn sm" id="evRefresh"><svg class="ic"><use href="#i-restore"/></svg>刷新</button>
+    </div>
+    <div class="panel"><div class="panel-body" style="padding:0"><table class="ev-table"><thead><tr><th style="width:120px">时间</th><th style="width:150px">事件</th><th style="width:110px">谁</th><th>发生了什么</th></tr></thead><tbody id="evBody"></tbody></table></div></div>
+  </section>
+</main>
+
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer" aria-label="工作项详情">
+  <div class="drawer-head" id="drawerHead"></div>
+  <div class="drawer-body" id="drawerBody"></div>
+  <div class="drawer-foot" id="drawerFoot"></div>
+</aside>
+
+<div class="modal" id="intentModal" role="dialog" aria-label="丢现象">
+  <div class="modal-head"><div><h2>丢现象</h2><p>说清楚你看到了什么、想让它变成什么样。剩下的交给 AI。</p></div></div>
+  <div class="modal-body">
+    <div class="field"><label for="fProject">项目</label><select class="select" id="fProject" style="width:100%"></select></div>
+    <div class="field"><label for="fType">类型</label><select class="select" id="fType" style="width:100%"><option value="bug">缺陷</option><option value="feature">功能</option><option value="chore">杂项</option></select></div>
+    <div class="field"><label for="fPhen"><svg class="ic"><use href="#i-eye"/></svg>现象 <span class="opt">真机上看到什么、什么时候出现</span></label><textarea id="fPhen" placeholder="点柱有时候是空的，点第二次才有"></textarea></div>
+    <div class="field"><label for="fExpect"><svg class="ic"><use href="#i-target"/></svg>期望 <span class="opt">你想让它变成什么样</span></label><textarea id="fExpect" placeholder="每次点柱都能看到当天明细"></textarea></div>
+    <div class="field"><label for="fDont"><svg class="ic"><use href="#i-ban"/></svg>不要碰 <span class="opt">可空。但不说，AI 就会自由发挥</span></label><textarea id="fDont" placeholder="不要改柱状图的动画"></textarea></div>
+    <div class="field" style="margin-bottom:0"><label><svg class="ic"><use href="#i-clip"/></svg>材料 <span class="opt">截图、日志。AI 看不到你的真机</span></label>
+      <div class="drop" id="drop" tabindex="0" role="button" aria-label="添加截图或日志"><svg class="ic"><use href="#i-image"/></svg>拖进来，或点这里选文件<input type="file" id="fileInput" multiple hidden></div>
+      <div class="files-chips" id="fileChips"></div>
+    </div>
+  </div>
+  <div class="modal-foot"><span class="note">丢进去后 AI 会转写意图，你确认了才开工</span><span class="spacer"></span><button class="btn" id="modalCancel">取消</button><button class="btn attn" id="modalSubmit"><svg class="ic"><use href="#i-send"/></svg>丢进去</button></div>
+</div>
+
+<div class="modal" id="tokenModal" role="dialog" aria-label="Token 已创建">
+  <div class="modal-head"><div><h2>Token 已创建</h2><p>原文只显示这一次，现在复制保存。</p></div></div>
+  <div class="modal-body">
+    <div class="token-shown" id="tokenPlain"></div>
+    <p class="small muted" style="margin:0 0 var(--s-2)">在本机接入（以 Claude Code 为例）：</p>
+    <pre class="mono" id="tokenCmd" style="white-space:pre-wrap;font-size:12px;background:var(--surface-2);padding:var(--s-3);border-radius:var(--r-sm);margin:0"></pre>
+  </div>
+  <div class="modal-foot"><span class="spacer"></span><button class="btn primary" id="tokenCopy"><svg class="ic"><use href="#i-copy"/></svg>复制 Token</button><button class="btn" id="tokenClose">我保存好了</button></div>
+</div>
+
+<div class="toast" id="toast"></div>
+</div>
+
+<script src="/static/icons.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

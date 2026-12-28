@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: liangduan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: liangduan
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U liangduan -d liangduan"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMIN_TOKEN: ${ADMIN_TOKEN}
+      DATABASE_URL: postgresql://liangduan:${POSTGRES_PASSWORD}@db:5432/liangduan
+      PUBLIC_URL: ${PUBLIC_URL}
+      DATA_DIR: /data
+    volumes:
+      - materials:/data
+    ports:
+      - "127.0.0.1:8000:8000"   # 只监听本机，由反向代理对外提供 HTTPS
+
+volumes:
+  pgdata:
+  materials:
