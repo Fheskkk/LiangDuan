@@ -155,10 +155,16 @@ function attention() {
 function inScope(i) { return (!S.project || i.project_id === S.project) && (!S.q || (i.phenomenon + i.expectation + i.label + i.dont_touch).toLowerCase().includes(S.q)); }
 
 /* ---------- 看板 ---------- */
+const CHECK_RANK = { fail: 0, running: 1, skipped: 2, pass: 3 };   // 卡片放不下全部检查项时，没通过的排在前面
+const CARD_CHECKS = 3;                                             // 卡片上最多显示几个，其余折成「+N」，详情里看全部
+const checkBadge = c => `<span class="badge ${c.status === 'pass' ? 'ok' : c.status === 'fail' ? 'bad' : 'run'}">${ic(c.status === 'pass' ? 'check' : c.status === 'fail' ? 'x' : 'clock', 'xs')}${esc(c.name)}</span>`;
 function card(i) {
   const attn = i.status === 'confirm' || i.status === 'review';
   const cls = `card ${attn ? 'is-attn' : i.status === 'running' ? 'is-quiet' : ''}`;
-  const checks = (i.checks || []).map(c => `<span class="badge ${c.status === 'pass' ? 'ok' : c.status === 'fail' ? 'bad' : 'run'}">${ic(c.status === 'pass' ? 'check' : c.status === 'fail' ? 'x' : 'clock', 'xs')}${esc(c.name)}</span>`).join('');
+  const all = i.checks || [];
+  const hidden = all.length - CARD_CHECKS;
+  const checks = [...all].sort((a, b) => (CHECK_RANK[a.status] ?? 9) - (CHECK_RANK[b.status] ?? 9)).slice(0, CARD_CHECKS).map(checkBadge).join('')
+    + (hidden > 0 ? `<span class="badge plain more" title="还有 ${hidden} 项检查没显示，点开看全部">+${hidden}</span>` : '');
   let foot = '';
   if (i.status === 'running') foot = `${i.blocked ? `<span class="badge attn">${ic('alert', 'xs')}在等你 · ${i.open_questions} 个问题</span>` : i.tasks_total ? `<div class="progress"><i style="width:${Math.round(100 * i.tasks_done / i.tasks_total)}%"></i></div><span class="small muted">${i.tasks_done}/${i.tasks_total}</span>` : '<span class="badge run">正在做</span>'}`;
   else if (i.status === 'review') foot = checks || '<span class="badge plain">看结果</span>';

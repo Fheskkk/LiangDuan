@@ -51,9 +51,15 @@ with sync_playwright() as p:
     pg.locator(".card").first.click(); pg.wait_for_timeout(600); shot("u5-drawer-question.png")
     pg.locator("[data-opt=empty]").click(); pg.wait_for_timeout(700); print("answered:", pg.locator(".q-box.done").count())
     long_checks = ["smoke 18 页串行评测（18 页 / 30 表）", "同口径指标核验", "失败分类_口径合规（3 路径）", "报告产出（附录文件 + 指标表）", "表格识别准确率与表格召回率", "超长名称：" + "这是一条特别长的检查项名称，" * 6 + "验证单个标签比卡片还宽"]
-    r = call("submit_result", {"work_item_id": item["id"], "summary": "空数据时显示“无记录”，已加测试", "checks": [{"name": "测试 14/14", "status": "pass"}, {"name": "Lint", "status": "pass"}] + [{"name": n, "status": "pass"} for n in long_checks], "result_evidence": [{"name": "截图对比", "status": "pass", "detail": "空态显示“无记录”"}]})
+    # 共 9 项，中间夹一个没通过的：卡片上应只显示 3 项，没通过的排第一，其余 6 项折成「+6」
+    checks = [{"name": "测试 14/14", "status": "pass"}, {"name": "Lint", "status": "pass"}] + [{"name": n, "status": "pass"} for n in long_checks[:2]]
+    checks += [{"name": "真机冷启动", "status": "fail", "detail": "2.4 秒，超过 2 秒"}] + [{"name": n, "status": "pass"} for n in long_checks[2:]]
+    r = call("submit_result", {"work_item_id": item["id"], "summary": "空数据时显示“无记录”，已加测试", "checks": checks, "result_evidence": [{"name": "截图对比", "status": "pass", "detail": "空态显示“无记录”"}]})
     print("submit:", r["ok"]); pg.wait_for_timeout(2500); print("review status:", pg.inner_text("#dStatus")); shot("u6-drawer-review.png")
     pg.click("#dAccept"); pg.wait_for_timeout(700); print("accepted:", pg.inner_text("#dStatus"))
+    n_checks = pg.locator(".ev-box").first.locator(".chips .badge").count()
+    print("drawer checks:", n_checks)
+    if n_checks != len(checks): errs.append("详情页没有显示全部检查项")
     pg.click("#drawerClose"); pg.click('[data-view="metrics"]'); pg.wait_for_timeout(800)
     print("metrics:", pg.locator(".metric").count()); shot("u7-metrics.png")
     pg.click('[data-view="events"]'); pg.wait_for_timeout(600); print("event rows:", pg.locator("#evBody tr").count()); shot("u8-events.png")
@@ -63,5 +69,11 @@ with sync_playwright() as p:
       return d.scrollWidth > d.clientWidth || [...document.querySelectorAll('.card')].some(c => [...c.querySelectorAll('.badge')].some(b => b.getBoundingClientRect().right > c.getBoundingClientRect().right + 1)); }""")
     print("board overflow:", overflow)
     if overflow: errs.append("标签超出卡片或页面被撑宽")
+    foot = pg.locator(".card .foot").first
+    shown = foot.locator(".badge:not(.more)").count()
+    folded = foot.locator(".badge.more").inner_text() if foot.locator(".badge.more").count() else ""
+    first_is_fail = "bad" in (foot.locator(".badge").first.get_attribute("class") or "")
+    print("card checks:", shown, "| folded:", folded, "| failing check shown first:", first_is_fail)
+    if (shown, folded, first_is_fail) != (3, "+6", True): errs.append("卡片上检查项的折叠不对")
     print("errors:", errs); b.close()
 
