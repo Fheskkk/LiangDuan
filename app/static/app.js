@@ -35,7 +35,75 @@ const rel = iso => {
 };
 const dur = s => { if (s == null) return '—'; const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return h ? `${h}h ${m}m` : `${m}m`; };
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
-const md = text => esc(text || '').split('\n').map(l => /^- /.test(l) ? `<li>${l.slice(2)}</li>` : l.trim() ? `<p>${l}</p>` : '').join('').replace(/(<li>.*<\/li>)(?!<\/ul>)/g, '<ul>$1</ul>');
+/* 极简 Markdown：先转义再拼标签，内容里带不进 HTML。标题、列表、表格、代码块按块识别，其余按段落；
+   段内单换行也换行，直接粘贴的纯文本不会被并成一段。 */
+function mdInline(s) {
+  const stash = [];
+  const keep = html => { stash.push(html); return '\x00' + (stash.length - 1) + '\x00'; };
+  const link = u => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>';
+  s = s.replace(/`([^`\n]+)`/g, (_, c) => keep('<code>' + c + '</code>'));
+  s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)\n]+)\)/g, (_, t, u) => keep('<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + t + '</a>'));
+  s = s.replace(/https?:\/\/[^\s<）)，。；、]+/g, u => { const m = u.match(/^(.*?)([.,;:!?]*)$/); return keep(link(m[1])) + m[2]; });
+  s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
+  return s.replace(/\x00(\d+)\x00/g, (_, n) => stash[n]);
+}
+function md(text) {
+  const L = esc(text || '').replace(/\r\n?/g, '\n').split('\n');
+  const is = {
+    h: l => /^#{1,6}\s+\S/.test(l),
+    ul: l => /^\s*[-*+]\s+\S/.test(l),
+    ol: l => /^\s*\d{1,3}[.)]\s+\S/.test(l),
+    row: l => /^\s*\|.*\|\s*$/.test(l),
+    sep: l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l),
+    hr: l => /^\s*([-*_])(\s*\1){2,}\s*$/.test(l),
+    fence: l => /^\s*```[\w-]*\s*$/.test(l),
+  };
+  const tableAt = i => is.row(L[i]) && i + 1 < L.length && is.sep(L[i + 1]);
+  const cell = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => mdInline(c.trim()));
+  const out = [];
+  for (let i = 0; i < L.length;) {
+    const l = L[i];
+    if (!l.trim()) { i++; continue; }
+    if (is.fence(l)) { const buf = []; i++; while (i < L.length && !is.fence(L[i])) buf.push(L[i++]); i++; out.push('<pre><code>' + buf.join('\n') + '</code></pre>'); continue; }
+    if (is.h(l)) { const n = Math.min(6, l.match(/^#+/)[0].length + 2); out.push(`<h${n}>${mdInline(l.replace(/^#+\s+/, ''))}</h${n}>`); i++; continue; }
+    if (is.hr(l)) { out.push('<hr>'); i++; continue; }
+    if (tableAt(i)) {
+      const head = cell(l); i += 2; const rows = [];
+      while (i < L.length && is.row(L[i])) rows.push(cell(L[i++]));
+      out.push('<table><thead><tr>' + head.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => '<td>' + (r[k] || '') + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      continue;
+    }
+    if (is.ul(l) || is.ol(l)) {
+      const tag = is.ol(l) ? 'ol' : 'ul'; const re = tag === 'ol' ? /^\s*\d{1,3}[.)]\s+/ : /^\s*[-*+]\s+/; const items = [];
+      while (i < L.length && (tag === 'ol' ? is.ol(L[i]) : is.ul(L[i]))) {
+        items.push(L[i++].replace(re, '').replace(/^\[ \]\s*/, '☐ ').replace(/^\[[xX]\]\s*/, '☑ '));
+      }
+      out.push('<' + tag + '>' + items.map(t => '<li>' + mdInline(t) + '</li>').join('') + '</' + tag + '>');
+      continue;
+    }
+    const buf = [];
+    while (i < L.length && L[i].trim() && !is.h(L[i]) && !is.ul(L[i]) && !is.ol(L[i]) && !is.hr(L[i]) && !is.fence(L[i]) && !tableAt(i)) buf.push(L[i++]);
+    out.push('<p>' + buf.map(mdInline).join('<br>') + '</p>');
+  }
+  return out.join('');
+}
+/* 看板卡片上的两行预览：去掉 Markdown 标记，只留文字；小标题和下一行并成「标题：内容」，省一行。 */
+const stripMd = text => {
+  const rows = (text || '').replace(/\r\n?/g, '\n').split('\n').map(l => {
+    const h = /^#{1,6}\s+\S/.test(l);
+    const t = l.trim().replace(/^#{1,6}\s+/, '').replace(/^(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s*)?/, '')
+      .replace(/^\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?$/, '').replace(/^\||\|$/g, '').replace(/\|/g, ' · ')
+      .replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1').replace(/\s+/g, ' ').trim();
+    return { h, t };
+  }).filter(r => r.t && !/^([-*_])\1*$/.test(r.t) && !/^```/.test(r.t));
+  const out = [];
+  for (const r of rows) {
+    const last = out[out.length - 1];
+    if (r.h || !last || !last.pending) out.push({ t: r.t, pending: r.h });
+    else { last.t += '：' + r.t; last.pending = false; }
+  }
+  return out.map(r => r.t).join('\n');
+};
 const idOf = () => 'ev' + Math.random().toString(36).slice(2, 8);
 
 /* ---------- 解锁 ---------- */
@@ -98,7 +166,7 @@ function card(i) {
   return `<div class="${cls}" data-id="${i.id}" tabindex="0">
     <div class="row"><span class="id">${esc(i.label)}</span><span class="badge plain">${TYPE[i.type] || i.type}</span><span class="badge ${STATUS[i.status][1]}">${STATUS[i.status][0]}</span></div>
     <h4>${esc(i.phenomenon)}</h4>
-    <div class="kv"><span class="k">期望</span><span class="v clamp">${esc(i.expectation)}</span>${i.dont_touch ? `<span class="k">不要碰</span><span class="v clamp">${esc(i.dont_touch.split('\n\n打回原因')[0])}</span>` : ''}</div>
+    <div class="kv"><span class="k">期望</span><span class="v clamp">${esc(stripMd(i.expectation))}</span>${i.dont_touch ? `<span class="k">不要碰</span><span class="v clamp">${esc(stripMd(i.dont_touch.split('\n\n打回原因')[0]))}</span>` : ''}</div>
     <div class="foot">${foot}<span class="spacer"></span><span class="small muted">${ic(i.last_actor === '你' ? 'user' : 'bot', 'xs')} ${esc(i.last_actor)} · ${rel(i.updated_at)}</span></div>
   </div>`;
 }
@@ -133,9 +201,9 @@ async function openDrawer(id, silent) {
   const st = STATUS[d.status];
   $('#drawerHead').innerHTML = `<div style="flex:1;min-width:0"><div class="sub"><span class="mono">${esc(d.label)}</span><span class="badge plain">${TYPE[d.type]}</span><span class="badge ${st[1]}" id="dStatus">${ic({confirm:'alert', running:'bot', review:'eye', accepted:'check', cancelled:'x'}[d.status], 'xs')}${st[0]}</span>${d.blocked ? `<span class="badge attn">${ic('alert', 'xs')}在等你 · ${d.open_questions} 个问题</span>` : ''}<span class="small muted">${esc(d.project_name)}</span></div><h2>${esc(d.phenomenon)}</h2></div><button class="icon-btn" id="drawerClose" aria-label="关闭">${ic('x')}</button>`;
   const you = S._edit === d.id ? editForm(d) : `<div class="you-block">
-      <div class="you-item"><span class="k">现象</span><span class="v">${esc(d.phenomenon)}</span></div>
-      <div class="you-item"><span class="k">期望</span><span class="v">${esc(d.expectation)}</span></div>
-      <div class="you-item"><span class="k">不要碰</span><span class="v ${d.dont_touch ? '' : 'empty-text'}">${d.dont_touch ? esc(d.dont_touch) : '没说，AI 会自己判断'}</span></div></div>
+      <div class="you-item"><span class="k">现象</span><span class="v md">${md(d.phenomenon)}</span></div>
+      <div class="you-item"><span class="k">期望</span><span class="v md">${md(d.expectation)}</span></div>
+      <div class="you-item"><span class="k">不要碰</span><span class="v md ${d.dont_touch ? '' : 'empty-text'}">${d.dont_touch ? md(d.dont_touch) : '没说，AI 会自己判断'}</span></div></div>
       ${d.raw_input && d.raw_input.text && d.raw_input.text !== d.phenomenon ? `<div class="raw">你的原话：${esc(d.raw_input.text)}</div>` : ''}`;
   const mats = d.materials.length ? d.materials.map(m => `<div class="mrow">${m.kind === 'image' ? `<img src="${m.url}" alt="">` : ic('file')}<a href="${m.url}" target="_blank">${esc(m.filename)}</a><span class="small muted">${Math.max(1, Math.round(m.size / 1024))} KB</span></div>`).join('') : '<div class="small muted">没有附件</div>';
   const submitted = [...d.events].reverse().find(e => e.type === 'intent.submitted');
@@ -146,7 +214,7 @@ async function openDrawer(id, silent) {
   $('#drawerBody').innerHTML = `
     <div class="sec"><div class="sec-title">${ic('user')}<span>你说的</span><span class="ln"></span>${d.status === 'confirm' && S._edit !== d.id ? `<button class="btn sm ghost" id="dEdit">${ic('edit')}改意图</button>` : ''}</div>${you}</div>
     <div class="sec"><div class="sec-title">${ic('clip')}<span>材料</span><span class="ln"></span></div>${mats}</div>
-    <div class="sec"><div class="sec-title">${ic('bot')}<span>AI 做的</span><span class="ln"></span><span class="who">${ic('bot', 'xs')} ${esc(d.last_actor)}</span></div>${tasks}${submitted ? `<div class="snapshot"><div class="label">提交说明</div>${esc(submitted.payload.summary || '（没有写说明）')}</div>` : ''}</div>
+    <div class="sec"><div class="sec-title">${ic('bot')}<span>AI 做的</span><span class="ln"></span><span class="who">${ic('bot', 'xs')} ${esc(d.last_actor)}</span></div>${tasks}${submitted ? `<div class="snapshot md"><div class="label">提交说明</div>${md(submitted.payload.summary) || '（没有写说明）'}</div>` : ''}</div>
     <div class="sec"><div class="sec-title">${ic('shield')}<span>证据</span><span class="ln"></span></div><div class="ev-grid">
       <div class="ev-box"><h4>${ic('bot')}过程证据</h4><div class="for">AI 自报的测试、Lint 等检查项，平台不重跑</div>${chips(d.evidence.process)}</div>
       <div class="ev-box result"><h4>${ic('eye')}结果证据</h4><div class="for">给你看的东西：截图、对比、说明</div>${chips(d.evidence.result)}</div></div></div>
@@ -177,7 +245,7 @@ function qBox(q, d) {
   const open = !q.answered_at;
   const opts = (q.options || []).map(o => `<button class="btn sm" data-answer="${q.id}" data-opt="${esc(o.value)}">${esc(o.label)}</button>`).join('');
   return `<div class="q-box ${open ? '' : 'done'}"><div class="qh">${ic(q.kind === 'confirm' ? 'user-check' : 'info', 'xs')}<span>${q.kind === 'confirm' ? '要你拍板' : '只要一个信息'}</span><span>·</span><span>${esc(q.asked_by)}</span><span>·</span><span>${rel(q.created_at)}</span></div>
-    <div class="qb">${esc(q.body)}</div>
+    <div class="qb md">${md(q.body)}</div>
     ${open ? `<div class="opts">${opts}</div><textarea data-q="${q.id}" placeholder="或者直接写回答"></textarea><div style="text-align:right"><button class="btn sm attn" data-answer="${q.id}">${ic('check')}回答</button></div>` : `<div class="ans"><b>你回答：</b>${esc(q.answer)} <span class="small muted">· ${rel(q.answered_at)}</span></div>`}</div>`;
 }
 function bindQuestions(d) {
@@ -295,7 +363,7 @@ async function renderDocs(pid) {
   const ro = p.status === 'archived';
   const view = p._doc ? docs.find(d => d.id === p._doc) : null;
   if (view && !p._docEdit) {
-    box.innerHTML = `<button class="btn ghost sm" data-d="back">${ic('chevron-left')}全部文档（${docs.length}）</button><div class="doc-view"><div class="doc-hd"><h4>${ic(KIND_IC[view.kind] || 'file')}${esc(view.title)} <span class="badge plain">${KIND[view.kind] || view.kind}</span></h4><div class="doc-meta"><span>${ic(view.by === '你' ? 'user' : 'bot', 'xs')} ${esc(view.by)}</span><span>${ic('clock', 'xs')} 更新于 ${rel(view.updated_at)}</span>${view.repo_path ? `<span class="repo">${ic('branch', 'xs')} 仓库内：${esc(view.repo_path)}</span>` : ''}<span class="spacer"></span>${ro ? '' : `<button class="ibtn" data-d="edit" aria-label="编辑">${ic('edit')}</button><button class="ibtn danger" data-d="del" aria-label="${p._cdoc === view.id ? '再点一次确认删除' : '删除'}">${ic('trash')}</button>`}</div></div><div class="doc-body">${md(view.body) || '<span class="muted">（空）</span>'}</div></div>`;
+    box.innerHTML = `<button class="btn ghost sm" data-d="back">${ic('chevron-left')}全部文档（${docs.length}）</button><div class="doc-view"><div class="doc-hd"><h4>${ic(KIND_IC[view.kind] || 'file')}${esc(view.title)} <span class="badge plain">${KIND[view.kind] || view.kind}</span></h4><div class="doc-meta"><span>${ic(view.by === '你' ? 'user' : 'bot', 'xs')} ${esc(view.by)}</span><span>${ic('clock', 'xs')} 更新于 ${rel(view.updated_at)}</span>${view.repo_path ? `<span class="repo">${ic('branch', 'xs')} 仓库内：${esc(view.repo_path)}</span>` : ''}<span class="spacer"></span>${ro ? '' : `<button class="ibtn" data-d="edit" aria-label="编辑">${ic('edit')}</button><button class="ibtn danger" data-d="del" aria-label="${p._cdoc === view.id ? '再点一次确认删除' : '删除'}">${ic('trash')}</button>`}</div></div><div class="doc-body md">${md(view.body) || '<span class="muted">（空）</span>'}</div></div>`;
   } else {
     const form = (p._docEdit === 'new' || (view && p._docEdit)) ? `<div class="doc-form"><div style="display:grid;grid-template-columns:1fr 160px;gap:8px"><input type="text" data-f="title" placeholder="标题" value="${view ? esc(view.title) : ''}"><select class="select" data-f="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}" ${view && view.kind === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><input type="text" data-f="repo_path" placeholder="仓库路径（可选，如 docs/protocol-v2.md）" value="${view ? esc(view.repo_path || '') : ''}"><textarea data-f="body" placeholder="内容（Markdown）">${view ? esc(view.body) : ''}</textarea><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn sm" data-d="cancel">取消</button><button class="btn sm primary" data-d="save">${ic('check')}保存</button></div></div>` : '';
     box.innerHTML = `<div class="docs-head"><span class="small muted">项目文档 · ${docs.length} 篇${ro ? ' · 已归档，只读' : ''}</span><span class="spacer"></span>${ro ? '' : `<button class="btn sm" data-d="new">${ic('plus')}新增文档</button>`}</div>

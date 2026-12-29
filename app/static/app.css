@@ -232,7 +232,7 @@ main{padding:var(--s-6);max-width:1480px;margin:0 auto}
 .card .kv{display:grid;grid-template-columns:38px 1fr;gap:var(--s-1) var(--s-2);font-size:13px;line-height:1.5}
 .card .kv .k{color:var(--ink-3);font-size:12px;padding-top:1px}
 .card .kv .v{color:var(--ink-2)}
-.card .kv .v.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.card .kv .v.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line}
 .card .foot{
   display:flex;align-items:center;gap:var(--s-2);
   margin-top:var(--s-4);padding-top:var(--s-3);
@@ -381,7 +381,7 @@ details.ai .inner{padding:0 var(--s-4) var(--s-4);border-top:1px solid var(--lin
 .ev.you::before{border-color:var(--attn);background:var(--attn)}
 .ev.verify::before{border-color:var(--ok);background:var(--ok)}
 .ev .meta{display:flex;gap:var(--s-2);align-items:center;color:var(--ink-3);font-size:12px;margin-bottom:2px;flex-wrap:wrap}
-.ev .txt{color:var(--ink-2);line-height:1.55}
+.ev .txt{color:var(--ink-2);line-height:1.55;white-space:pre-line}
 
 .drawer-foot{
   padding:var(--s-4) var(--s-6);
@@ -501,9 +501,23 @@ body.modal-open .drawer-backdrop{opacity:1;pointer-events:auto}
 .doc-meta .spacer{flex:1}
 .doc-meta .repo{font-family:var(--font-mono);font-size:12px}
 .doc-body{font-size:14px;line-height:1.7;color:var(--ink-2);background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:var(--s-4) var(--s-5);margin-top:var(--s-3)}
-.doc-body p{margin:0 0 var(--s-2)}
-.doc-body ul{margin:0 0 var(--s-2);padding-left:20px}
-.doc-body li{margin:2px 0}
+/* 渲染 Markdown 的区域（意图、提交说明、提问、文档） */
+.md > :first-child{margin-top:0}
+.md > :last-child{margin-bottom:0}
+.md p{margin:0 0 var(--s-2)}
+.md h3,.md h4,.md h5,.md h6{margin:var(--s-3) 0 var(--s-1);font-size:1.05em;line-height:1.5;font-weight:700;color:var(--ink)}
+.md ul,.md ol{margin:0 0 var(--s-2);padding-left:22px}
+.md li{margin:3px 0}
+.md table{margin:0 0 var(--s-2);border:1px solid var(--line);font-size:13px;line-height:1.5}
+.md th,.md td{padding:var(--s-2) var(--s-3)}
+.md th{color:var(--ink-2);font-size:13px}
+.md tbody tr:hover td{background:transparent}
+.md code{font-family:var(--font-mono);font-size:.88em;background:var(--surface-2);padding:1px 5px;border-radius:var(--r-sm)}
+.md pre{margin:0 0 var(--s-2);padding:var(--s-3);background:var(--surface-2);border-radius:var(--r-sm);overflow:auto}
+.md pre code{background:none;padding:0;font-size:12.5px}
+.md hr{border:0;border-top:1px solid var(--line);margin:var(--s-3) 0}
+.md a{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line-2);text-underline-offset:3px}
+.md a:hover{text-decoration-color:var(--ink-3)}
 .doc-empty{padding:var(--s-4);text-align:center;color:var(--ink-3);font-size:13px;border:1px dashed var(--line-2);border-radius:var(--r-sm)}
 .doc-form{display:grid;gap:var(--s-2);margin-top:var(--s-3)}
 .doc-form textarea{min-height:160px;resize:vertical}
@@ -591,7 +605,7 @@ tr.revoked td{opacity:.45;text-decoration:line-through}
 }
 .chip-btn[aria-pressed="true"]{background:var(--ink);color:var(--surface);border-color:var(--ink)}
 .ev-table td.t{font-family:var(--font-mono);font-size:12px;color:var(--ink-3);white-space:nowrap}
-.ev-table td.what{color:var(--ink-2)}
+.ev-table td.what{color:var(--ink-2);white-space:pre-line}
 .ev-table tr.you td.what{color:var(--ink)}
 
 /* toast */

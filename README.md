@@ -77,6 +77,8 @@ Token 按项目授权，分只读和读写两档。原文只显示一次，丢�
 
 agent 通常是定时启动的：开机 → `get_project_context` 看全局 → 对执行中的工作项干活 → 遇到分叉就 `ask_question` 然后结束 → 下次启动再读你的回答。做完后用 `submit_result` 提交，`checks` 里如实填写测试、Lint 等检查项。平台原样显示这些标签，不重跑。
 
+期望、不要碰、提交说明、提问和项目文档都可以写 Markdown（标题、列表、表格、代码块），看板会直接渲染；直接粘贴的纯文本，换行也会保留，不会被并成一段。
+
 接口的完整定义在《两端-后端设计-v3.pdf》，MCP 服务启动时也会把流程说明发给 agent。
 
 ## 本机开发与测试
@@ -87,6 +89,13 @@ make test
 ```
 
 测试用 pgserver 起一个内嵌 Postgres，并真实启动服务，覆盖：管理员钥匙、Token 鉴权、工作项全流程、打回、取消、文档、规则、附件、事件流、指标。
+
+看板的 Markdown 渲染另有一条检查，不需要起服务：
+
+```bash
+python3 -m pip install playwright && python3 -m playwright install chromium
+python3 scripts/md_check.py
+```
 
 ```bash
 export ADMIN_TOKEN=ld_admin_dev DATABASE_URL=postgresql://... DATA_DIR=./data
@@ -107,6 +116,11 @@ app/
   static/        页面
 db/schema.sql    建表语句，首次启动自动执行
 tests/           pytest
+scripts/         开发用脚本：界面冒烟、Markdown 渲染检查
 ```
 
 改状态机的规则只改 `service.py`，两边会同时生效。每次改数据的动作写恰好一条事件；读操作只写运行日志。
+
+## 许可证
+
+MIT，全文见 `LICENSE`。

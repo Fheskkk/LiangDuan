@@ -174,7 +174,8 @@ async def list_rules() -> dict:
 @tool
 async def create_work_item(project_id: str, phenomenon: str, expectation: str, dont_touch: str = "",
                            type: Literal["bug", "feature", "chore"] = "feature", material_ids: list[str] | None = None) -> dict:
-    """建一条工作项。进入 confirm 状态等人确认；agent 不能自己给自己派活后直接开工。"""
+    """建一条工作项。进入 confirm 状态等人确认；agent 不能自己给自己派活后直接开工。
+    expectation 可以写 Markdown（标题、列表、表格、代码块），页面会渲染，换行会保留。"""
     actor, agent = _actor()
     _perm(agent, project_id, "write")
     async with db.connection() as conn:
@@ -186,7 +187,8 @@ async def create_work_item(project_id: str, phenomenon: str, expectation: str, d
 @tool
 async def propose_intent(work_item_id: str, phenomenon: str, expectation: str, dont_touch: str,
                          type: Literal["bug", "feature", "chore"] = "feature") -> dict:
-    """把人写的原文转写成规范的三段式（现象 / 期望 / 不要碰）。只在 confirm 状态可用；原文不动。"""
+    """把人写的原文转写成规范的三段式（现象 / 期望 / 不要碰）。只在 confirm 状态可用；原文不动。
+    三段都可以写 Markdown（# 标题、列表、表格、代码块），页面会渲染，换行会保留，不必为了分段补空行。"""
     actor, agent = _actor()
     async with db.connection() as conn:
         item = await service.get_item(conn, work_item_id)
@@ -221,7 +223,7 @@ async def update_task(work_item_id: str, seq: int, state: Literal["todo", "doing
 async def ask_question(work_item_id: str, body: str, kind: Literal["confirm", "info"] = "confirm",
                        options: list[dict] | None = None) -> dict:
     """向人提问。kind=confirm 表示需要对方拍板，info 表示只要一个信息。options 可给 [{label, value}] 让对方点选。
-    提问后工作项进入“在等你”，直到对方回答；提问后可以直接结束本次运行。"""
+    提问后工作项进入“在等你”，直到对方回答；提问后可以直接结束本次运行。body 可以写 Markdown，换行会保留。"""
     actor, agent = _actor()
     async with db.connection() as conn:
         item = await service.get_item(conn, work_item_id)
@@ -235,7 +237,7 @@ async def submit_result(work_item_id: str, summary: str, checks: list[dict], res
                         material_ids: list[str] | None = None) -> dict:
     """提交结果，工作项进入 review 等人验收。checks 是你自报的检查项，例如 [{"name": "测试 14/14", "status": "pass"}]，
     status 取 pass / fail / running / skipped，如实填写；平台不重跑。result_evidence 结构相同，用来说明结果层面的证据。
-    前提：没有未回答的提问。"""
+    前提：没有未回答的提问。summary 可以写 Markdown（标题、列表、表格、代码块），页面会渲染，换行会保留。"""
     actor, agent = _actor()
     async with db.connection() as conn:
         item = await service.get_item(conn, work_item_id)
