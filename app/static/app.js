@@ -47,8 +47,9 @@ function mdInline(s) {
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
   return s.replace(/\x00(\d+)\x00/g, (_, n) => stash[n]);
 }
-function md(text) {
-  const L = esc(text || '').replace(/\r\n?/g, '\n').split('\n');
+function md(text) { return mdBlocks(esc(text || '').replace(/\r\n?/g, '\n').split('\n')); }
+/* mdBlocks 处理的是已转义的行；引用里的内容递归调用它，所以不会重复转义 */
+function mdBlocks(L) {
   const is = {
     h: l => /^#{1,6}\s+\S/.test(l),
     ul: l => /^\s*[-*+]\s+\S/.test(l),
@@ -57,9 +58,27 @@ function md(text) {
     sep: l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l),
     hr: l => /^\s*([-*_])(\s*\1){2,}\s*$/.test(l),
     fence: l => /^\s*```[\w-]*\s*$/.test(l),
+    quote: l => /^ {0,3}&gt; ?/.test(l),                                   // 行首的 > 已被转义成 &gt;
   };
   const tableAt = i => is.row(L[i]) && i + 1 < L.length && is.sep(L[i + 1]);
   const cell = r => r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => mdInline(c.trim()));
+  /* 列表按缩进分层：比上一层缩进更深的，挂到上一项下面；同一层换了类型（如 - 换成 1.），另起一个列表 */
+  const nest = items => {
+    const roots = []; const stack = [{ind: items[0].ind, lists: roots}];
+    for (const it of items) {
+      while (stack.length > 1 && it.ind < stack[stack.length - 1].ind) stack.pop();
+      let top = stack[stack.length - 1];
+      if (it.ind > top.ind) {
+        const host = top.lists[top.lists.length - 1]; const last = host && host.items[host.items.length - 1];
+        if (last) { if (!last.subs) last.subs = []; stack.push({ind: it.ind, lists: last.subs}); top = stack[stack.length - 1]; }
+      }
+      let list = top.lists[top.lists.length - 1];
+      if (!list || list.tag !== it.tag) { list = {tag: it.tag, items: []}; top.lists.push(list); }
+      list.items.push({t: it.t});
+    }
+    return roots;
+  };
+  const renderLists = lists => lists.map(n => `<${n.tag}>` + n.items.map(it => `<li>${mdInline(it.t)}${it.subs ? renderLists(it.subs) : ''}</li>`).join('') + `</${n.tag}>`).join('');
   const out = [];
   for (let i = 0; i < L.length;) {
     const l = L[i];
@@ -67,22 +86,25 @@ function md(text) {
     if (is.fence(l)) { const buf = []; i++; while (i < L.length && !is.fence(L[i])) buf.push(L[i++]); i++; out.push('<pre><code>' + buf.join('\n') + '</code></pre>'); continue; }
     if (is.h(l)) { const n = Math.min(6, l.match(/^#+/)[0].length + 2); out.push(`<h${n}>${mdInline(l.replace(/^#+\s+/, ''))}</h${n}>`); i++; continue; }
     if (is.hr(l)) { out.push('<hr>'); i++; continue; }
+    if (is.quote(l)) { const buf = []; while (i < L.length && is.quote(L[i])) buf.push(L[i++].replace(/^ {0,3}&gt; ?/, '')); out.push('<blockquote>' + mdBlocks(buf) + '</blockquote>'); continue; }
     if (tableAt(i)) {
       const head = cell(l); i += 2; const rows = [];
       while (i < L.length && is.row(L[i])) rows.push(cell(L[i++]));
-      out.push('<table><thead><tr>' + head.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => '<td>' + (r[k] || '') + '</td>').join('') + '</tr>').join('') + '</tbody></table>');
+      out.push('<div class="tbl"><table><thead><tr>' + head.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' + rows.map(r => '<tr>' + head.map((_, k) => '<td>' + (r[k] || '') + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
       continue;
     }
     if (is.ul(l) || is.ol(l)) {
-      const tag = is.ol(l) ? 'ol' : 'ul'; const re = tag === 'ol' ? /^\s*\d{1,3}[.)]\s+/ : /^\s*[-*+]\s+/; const items = [];
-      while (i < L.length && (tag === 'ol' ? is.ol(L[i]) : is.ul(L[i]))) {
-        items.push(L[i++].replace(re, '').replace(/^\[ \]\s*/, '☐ ').replace(/^\[[xX]\]\s*/, '☑ '));
+      const items = [];
+      while (i < L.length && (is.ul(L[i]) || is.ol(L[i]))) {
+        const raw = L[i++]; const ordered = is.ol(raw);
+        items.push({ind: raw.match(/^\s*/)[0].replace(/\t/g, '    ').length, tag: ordered ? 'ol' : 'ul',
+                    t: raw.replace(ordered ? /^\s*\d{1,3}[.)]\s+/ : /^\s*[-*+]\s+/, '').replace(/^\[ \]\s*/, '☐ ').replace(/^\[[xX]\]\s*/, '☑ ')});
       }
-      out.push('<' + tag + '>' + items.map(t => '<li>' + mdInline(t) + '</li>').join('') + '</' + tag + '>');
+      out.push(renderLists(nest(items)));
       continue;
     }
     const buf = [];
-    while (i < L.length && L[i].trim() && !is.h(L[i]) && !is.ul(L[i]) && !is.ol(L[i]) && !is.hr(L[i]) && !is.fence(L[i]) && !tableAt(i)) buf.push(L[i++]);
+    while (i < L.length && L[i].trim() && !is.h(L[i]) && !is.ul(L[i]) && !is.ol(L[i]) && !is.hr(L[i]) && !is.fence(L[i]) && !is.quote(L[i]) && !tableAt(i)) buf.push(L[i++]);
     out.push('<p>' + buf.map(mdInline).join('<br>') + '</p>');
   }
   return out.join('');
@@ -91,7 +113,7 @@ function md(text) {
 const stripMd = text => {
   const rows = (text || '').replace(/\r\n?/g, '\n').split('\n').map(l => {
     const h = /^#{1,6}\s+\S/.test(l);
-    const t = l.trim().replace(/^#{1,6}\s+/, '').replace(/^(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s*)?/, '')
+    const t = l.trim().replace(/^#{1,6}\s+/, '').replace(/^>\s?/, '').replace(/^(?:[-*+]|\d{1,3}[.)])\s+(?:\[[ xX]\]\s*)?/, '')
       .replace(/^\|?(?:\s*:?-+:?\s*\|)+\s*:?-*:?\s*\|?$/, '').replace(/^\||\|$/g, '').replace(/\|/g, ' · ')
       .replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '$1').replace(/\s+/g, ' ').trim();
     return { h, t };
