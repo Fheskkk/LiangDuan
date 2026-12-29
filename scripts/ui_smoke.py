@@ -50,12 +50,18 @@ with sync_playwright() as p:
     print("blocked badge:", pg.locator(".card .badge.attn", has_text="在等你").count())
     pg.locator(".card").first.click(); pg.wait_for_timeout(600); shot("u5-drawer-question.png")
     pg.locator("[data-opt=empty]").click(); pg.wait_for_timeout(700); print("answered:", pg.locator(".q-box.done").count())
-    r = call("submit_result", {"work_item_id": item["id"], "summary": "空数据时显示“无记录”，已加测试", "checks": [{"name": "测试 14/14", "status": "pass"}, {"name": "Lint", "status": "pass"}], "result_evidence": [{"name": "截图对比", "status": "pass", "detail": "空态显示“无记录”"}]})
+    long_checks = ["smoke 18 页串行评测（18 页 / 30 表）", "同口径指标核验", "失败分类_口径合规（3 路径）", "报告产出（附录文件 + 指标表）", "表格识别准确率与表格召回率", "超长名称：" + "这是一条特别长的检查项名称，" * 6 + "验证单个标签比卡片还宽"]
+    r = call("submit_result", {"work_item_id": item["id"], "summary": "空数据时显示“无记录”，已加测试", "checks": [{"name": "测试 14/14", "status": "pass"}, {"name": "Lint", "status": "pass"}] + [{"name": n, "status": "pass"} for n in long_checks], "result_evidence": [{"name": "截图对比", "status": "pass", "detail": "空态显示“无记录”"}]})
     print("submit:", r["ok"]); pg.wait_for_timeout(2500); print("review status:", pg.inner_text("#dStatus")); shot("u6-drawer-review.png")
     pg.click("#dAccept"); pg.wait_for_timeout(700); print("accepted:", pg.inner_text("#dStatus"))
     pg.click("#drawerClose"); pg.click('[data-view="metrics"]'); pg.wait_for_timeout(800)
     print("metrics:", pg.locator(".metric").count()); shot("u7-metrics.png")
     pg.click('[data-view="events"]'); pg.wait_for_timeout(600); print("event rows:", pg.locator("#evBody tr").count()); shot("u8-events.png")
     pg.click('[data-view="board"]'); pg.wait_for_timeout(300); shot("u9-board-accepted.png")
+    # 检查项名字很长、很多时：标签不能超出卡片，页面不能被撑宽
+    overflow = pg.evaluate("""() => { const d = document.documentElement;
+      return d.scrollWidth > d.clientWidth || [...document.querySelectorAll('.card')].some(c => [...c.querySelectorAll('.badge')].some(b => b.getBoundingClientRect().right > c.getBoundingClientRect().right + 1)); }""")
+    print("board overflow:", overflow)
+    if overflow: errs.append("标签超出卡片或页面被撑宽")
     print("errors:", errs); b.close()
 
